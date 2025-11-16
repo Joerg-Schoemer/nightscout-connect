@@ -1,56 +1,40 @@
+const {interpret} = require('xstate');
 
-const { createMachine, Machine, actions, interpret, spawn  } = require('xstate');
-var testImpl = require('../testable_driver');
-var axios = require('axios');
-var builder = require('../lib/builder');
-var sources = require('../lib/sources');
-var outputs = require('../lib/outputs');
+const axios = require('axios');
+const builder = require('../lib/builder');
+const sources = require('../lib/sources');
+const outputs = require('../lib/outputs');
 
-function sidecarLoop (input, output) {
-  
-  // everything known for output
-  // output must be passed into builder, before generate_driver is
-  // called.
-  var endpoint = outputs(output)(output, axios);
-  var make = builder({ output: endpoint });
-  // var make = builder({ output });
+function sidecarLoop (inputParams, outputParams, argv) {
 
-  // select an available input source implementation based on env
-  // variables/config
-  var driver = sources(input);
-  console.log("INPUT PARAMS", input);
-  var impl = driver(input, axios);
-  // var impl = testImpl.fakeFrame({ }, axios);
+  const output = outputs(outputParams)(outputParams, axios);
+  const make = builder({output: output});
 
-  impl.generate_driver(make);
+  console.log("INPUT PARAMS", inputParams);
+  const driver = sources(inputParams);
+  const validated = driver.validate(argv)
+  if (!validated.ok) {
+    validated.errors.forEach((item) => {
+      console.log(item);
+    });
+  }
 
-  var built = make( );
-  // console.log("BUILDER OUTPUT", built);
-  console.log("BUILDER OUTPUT", JSON.stringify(built, null, 2));
-  return built;
+  driver(validated.config, axios).generate_driver(make)
 
+  return make();
 }
 
 function main (argv) {
-  console.log("STARTING", argv);
-  // selected output
-  // argv.nightscoutEndpoint;
-  // argv.apiSecret;
-  // 
-  var output = { name: 'nightscout', url: argv.nightscoutEndpoint, apiSecret: argv.apiSecret };
-  console.log("CONFIGURED OUTPUT", output);
-  var input = { kind: argv.source, url: argv.sourceEndpoint, apiSecret: argv.sourceApiSecret };
-  console.log("CONFIGURED INPUT", input);
+  const outputParameters = {name: 'nightscout', url: argv.nightscoutEndpoint, apiSecret: argv.apiSecret};
+  const inputParameters = {kind: argv.source};
 
-  var things = sidecarLoop(input, output);
-  console.log(things);
-  var actor = interpret(things);
-  actor.start( );
+  const things = sidecarLoop(inputParameters, outputParameters, argv);
+  const actor = interpret(things);
+  actor.start();
   actor.send({type: 'START'});
-  setTimeout(( ) => {
-  actor.send({type: 'STOP'});
+  setTimeout(() => {
+    actor.send({type: 'STOP'});
   }, 60000 * 5);
-
 }
 
 
